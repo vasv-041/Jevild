@@ -1,0 +1,407 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user career profile and safety preferences stored per authenticated UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "education": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "skills": {
+          "type": "array",
+          "description": "Up to 25 skill strings for opportunity relevance matching."
+        },
+        "experience": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "preferredRoles": {
+          "type": "array",
+          "description": "Up to 15 preferred job or internship roles."
+        },
+        "preferredIndustries": {
+          "type": "array",
+          "description": "Up to 15 preferred industries."
+        },
+        "locationPreference": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "workModePreference": {
+          "type": "string",
+          "enum": ["remote", "onsite", "hybrid", "any"]
+        },
+        "opportunityTypePreference": {
+          "type": "string",
+          "enum": ["internship", "full_time", "both"]
+        },
+        "notificationsEnabled": {
+          "type": "boolean"
+        },
+        "strictVerificationMode": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "education",
+        "skills",
+        "experience",
+        "preferredRoles",
+        "preferredIndustries",
+        "locationPreference",
+        "workModePreference",
+        "opportunityTypePreference",
+        "notificationsEnabled",
+        "strictVerificationMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FraudScan": {
+      "title": "FraudScan",
+      "description": "Immutable AI-assisted recruitment safety analysis report owned by a single user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inputType": {
+          "type": "string",
+          "enum": ["text", "url", "extension"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "company": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "submittedContent": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 15000
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed", "failed"]
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "unverified"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "extractedDetails": {
+          "type": "object"
+        },
+        "findings": {
+          "type": "array"
+        },
+        "verificationResults": {
+          "type": "array"
+        },
+        "unknowns": {
+          "type": "array"
+        },
+        "recommendedActions": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "inputType",
+        "title",
+        "company",
+        "submittedContent",
+        "sourceUrl",
+        "status",
+        "riskLevel",
+        "summary",
+        "extractedDetails",
+        "findings",
+        "verificationResults",
+        "unknowns",
+        "recommendedActions",
+        "createdAt"
+      ]
+    },
+    "SavedOpportunity": {
+      "title": "SavedOpportunity",
+      "description": "A job or internship opportunity bookmarked by a user, optionally linked to a scan report.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "company": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "roleType": {
+          "type": "string",
+          "enum": ["internship", "full_time", "contract", "other"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "workMode": {
+          "type": "string",
+          "enum": ["remote", "onsite", "hybrid", "unspecified"]
+        },
+        "stipendOrSalary": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "unverified"]
+        },
+        "scanId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "source": {
+          "type": "string",
+          "enum": ["safety_centre", "extension", "discover", "manual"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "company",
+        "roleType",
+        "description",
+        "sourceUrl",
+        "location",
+        "workMode",
+        "stipendOrSalary",
+        "deadline",
+        "riskLevel",
+        "scanId",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ApplicationRecord": {
+      "title": "ApplicationRecord",
+      "description": "Application pipeline tracking record linked to a saved opportunity owned by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "opportunityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roleTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "company": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["discovered", "interested", "applied", "assessment", "interview", "selected", "rejected"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "appliedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "opportunityId",
+        "roleTitle",
+        "company",
+        "status",
+        "notes",
+        "deadline",
+        "appliedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Safety alert or deadline reminder generated for a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "type": {
+          "type": "string",
+          "enum": ["risk_alert", "deadline", "system"]
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "relatedId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "message",
+        "type",
+        "read",
+        "relatedId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user profile and safety configuration documents keyed by Firebase Auth UID."
+    },
+    "/scans/{scanId}": {
+      "schema": {
+        "$ref": "#/entities/FraudScan"
+      },
+      "description": "Immutable recruitment fraud scan reports scoped to userId."
+    },
+    "/opportunities/{opportunityId}": {
+      "schema": {
+        "$ref": "#/entities/SavedOpportunity"
+      },
+      "description": "User-saved opportunities scoped to userId."
+    },
+    "/applications/{applicationId}": {
+      "schema": {
+        "$ref": "#/entities/ApplicationRecord"
+      },
+      "description": "User application tracker records linked to an opportunityId owned by userId."
+    },
+    "/notifications/{notificationId}": {
+      "schema": {
+        "$ref": "#/entities/UserNotification"
+      },
+      "description": "User safety alerts and deadline reminders scoped to userId."
+    }
+  }
+}

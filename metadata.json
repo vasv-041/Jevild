@@ -1,0 +1,6 @@
+{
+  "name": "Jevild — Recruitment Fraud Prevention & Opportunity Intelligence",
+  "description": "Evaluate job and internship listings before sharing sensitive data or paying fees. Multi-stage Gemini fraud analysis, verification transparency, and opportunity management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

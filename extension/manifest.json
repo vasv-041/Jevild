@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Jevild — Recruitment Safety Assistant",
+  "version": "1.0.0",
+  "description": "User-triggered recruitment fraud risk assessment for job and internship webpages.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Analyse current listing with Jevild"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
+}
