@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
+import { AlertCircle, Check, Plus, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { updateUserProfile } from '../services/firestoreService';
 
@@ -32,6 +32,7 @@ export function ProfileView() {
 
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!profile) return;
@@ -64,6 +65,8 @@ export function ProfileView() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !profile) return;
+    setSaveError(null);
+    setSavedBanner(false);
     setSaving(true);
     try {
       const updates = {
@@ -81,6 +84,10 @@ export function ProfileView() {
       setProfile({ ...profile, ...updates, updatedAt: new Date() });
       setSavedBanner(true);
       setTimeout(() => setSavedBanner(false), 2500);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : 'Unable to save profile preferences.',
+      );
     } finally {
       setSaving(false);
     }
@@ -94,6 +101,13 @@ export function ProfileView() {
           Manage your education, skills, and preferences used for opportunity relevance matching.
         </p>
       </div>
+
+      {saveError && (
+        <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800 flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{saveError}</span>
+        </div>
+      )}
 
       <form
         onSubmit={handleSave}

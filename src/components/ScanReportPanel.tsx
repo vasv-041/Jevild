@@ -1,8 +1,11 @@
+import { useState } from 'react';
 import {
   AlertCircle,
   BookmarkPlus,
   Check,
   CheckCircle2,
+  Copy,
+  Download,
   ExternalLink,
   HelpCircle,
   Info,
@@ -76,7 +79,68 @@ export function ScanReportPanel({
   isSavingOpportunity?: boolean;
   opportunitySaved?: boolean;
 }) {
+  const [copiedSummary, setCopiedSummary] = useState(false);
   const details = report.extractedDetails;
+
+  const handleCopySummary = async () => {
+    const lines = [
+      `Jevild Fraud & Verification Report`,
+      `Role: ${report.title}`,
+      `Organisation: ${report.company}`,
+      `Risk Level: ${report.riskLevel.toUpperCase()}`,
+      sourceUrl ? `Source URL: ${sourceUrl}` : '',
+      ``,
+      `Summary: ${report.summary}`,
+      ``,
+      `Findings (${report.findings.length}):`,
+      ...(report.findings.length > 0
+        ? report.findings.map((f) => `- [${f.severity.toUpperCase()}] ${f.title}: ${f.description}`)
+        : ['- No specific fraud indicators flagged in submitted text.']),
+      ``,
+      `Recommended Actions:`,
+      ...report.recommendedActions.map((a, idx) => `${idx + 1}. ${a}`),
+    ]
+      .filter((line) => line !== undefined)
+      .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(lines);
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2000);
+    } catch {
+      // Clipboard may be blocked in restricted contexts
+    }
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            exportedAt: new Date().toISOString(),
+            sourceUrl: sourceUrl || '',
+            report,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    );
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    const safeSlug = report.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'jevild-report';
+    anchor.download = `${safeSlug}-report.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
@@ -117,6 +181,31 @@ export function ScanReportPanel({
               Source Link
             </a>
           )}
+          <button
+            type="button"
+            onClick={handleCopySummary}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#111111] bg-white border border-neutral-300 rounded-lg hover:bg-neutral-50 transition-colors whitespace-nowrap"
+          >
+            {copiedSummary ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                Copy Summary
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#111111] bg-white border border-neutral-300 rounded-lg hover:bg-neutral-50 transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export JSON
+          </button>
           {onSaveOpportunity && (
             <button
               type="button"

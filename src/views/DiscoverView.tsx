@@ -1,18 +1,23 @@
 import { useState } from 'react';
-import { BookmarkPlus, Check, ExternalLink, ShieldCheck } from 'lucide-react';
+import { AlertCircle, BookmarkPlus, Check, ExternalLink, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
   computeProfileRelevance,
   DISCOVER_OPPORTUNITIES,
 } from '../data/scenarios';
 import { saveOpportunity } from '../services/firestoreService';
-import type { DiscoverOpportunityTemplate } from '../types/jevild';
+import type {
+  DiscoverOpportunityTemplate,
+  SavedOpportunityRecord,
+} from '../types/jevild';
 
 export function DiscoverView({
+  opportunities,
   searchQuery,
   onScanOpportunity,
   onOpenProfile,
 }: {
+  opportunities: SavedOpportunityRecord[];
   searchQuery: string;
   onScanOpportunity: (opp: DiscoverOpportunityTemplate) => void;
   onOpenProfile: () => void;
@@ -22,6 +27,7 @@ export function DiscoverView({
   const [workFilter, setWorkFilter] = useState<'all' | 'remote' | 'hybrid' | 'onsite'>('all');
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const enriched = DISCOVER_OPPORTUNITIES.map((opp) => ({
     opp,
@@ -48,8 +54,17 @@ export function DiscoverView({
     return true;
   });
 
+  const isAlreadySaved = (opp: DiscoverOpportunityTemplate) =>
+    Boolean(savedIds[opp.id]) ||
+    opportunities.some(
+      (o) =>
+        o.title.toLowerCase() === opp.title.toLowerCase() &&
+        o.company.toLowerCase() === opp.company.toLowerCase(),
+    );
+
   const handleSave = async (opp: DiscoverOpportunityTemplate) => {
-    if (!user) return;
+    if (!user || isAlreadySaved(opp)) return;
+    setSaveError(null);
     setSavingId(opp.id);
     try {
       await saveOpportunity({
@@ -67,6 +82,10 @@ export function DiscoverView({
         source: 'discover',
       });
       setSavedIds((prev) => ({ ...prev, [opp.id]: true }));
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : 'Unable to save this listing right now.',
+      );
     } finally {
       setSavingId(null);
     }
@@ -91,6 +110,13 @@ export function DiscoverView({
           </button>
         )}
       </div>
+
+      {saveError && (
+        <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800 flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{saveError}</span>
+        </div>
+      )}
 
       {/* Filter Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -152,82 +178,85 @@ export function DiscoverView({
         </div>
       ) : (
         <div className="divide-y divide-neutral-200 bg-white border border-neutral-200 rounded-xl overflow-hidden">
-          {filtered.map(({ opp, relevance }) => (
-            <div
-              key={opp.id}
-              className="p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-            >
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-lg font-bold text-[#111111]">{opp.title}</h2>
+          {filtered.map(({ opp, relevance }) => {
+            const saved = isAlreadySaved(opp);
+            return (
+              <div
+                key={opp.id}
+                className="p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              >
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-bold text-[#111111]">{opp.title}</h2>
+                  </div>
+                  <div className="text-xs text-neutral-500 flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-neutral-800">{opp.company}</span>
+                    <span>·</span>
+                    <span className="capitalize">{opp.workMode}</span>
+                    <span>·</span>
+                    <span>{opp.location}</span>
+                    <span>·</span>
+                    <span className="capitalize">{opp.roleType.replace('_', '-')}</span>
+                    <span>·</span>
+                    <span>{opp.skills.join(', ')}</span>
+                  </div>
+                  <p className="text-sm text-neutral-700 leading-relaxed max-w-3xl">
+                    {opp.description}
+                  </p>
+                  <div className="text-xs text-neutral-500">
+                    {opp.verificationNote}
+                    {relevance.reasons.length > 0 && (
+                      <span className="text-emerald-700 font-medium ml-2">
+                        · Relevance: {relevance.reasons.join(' · ')}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="text-xs text-neutral-500 flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-neutral-800">{opp.company}</span>
-                  <span>·</span>
-                  <span className="capitalize">{opp.workMode}</span>
-                  <span>·</span>
-                  <span>{opp.location}</span>
-                  <span>·</span>
-                  <span className="capitalize">{opp.roleType.replace('_', '-')}</span>
-                  <span>·</span>
-                  <span>{opp.skills.join(', ')}</span>
-                </div>
-                <p className="text-sm text-neutral-700 leading-relaxed max-w-3xl">
-                  {opp.description}
-                </p>
-                <div className="text-xs text-neutral-500">
-                  {opp.verificationNote}
-                  {relevance.reasons.length > 0 && (
-                    <span className="text-emerald-700 font-medium ml-2">
-                      · Relevance: {relevance.reasons.join(' · ')}
-                    </span>
-                  )}
-                </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <a
-                  href={opp.portalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-neutral-300 text-[#111111] rounded-lg hover:bg-neutral-50 whitespace-nowrap"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Official Portal
-                </a>
-                <button
-                  type="button"
-                  onClick={() => onScanOpportunity(opp)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-neutral-300 text-[#111111] rounded-lg hover:bg-neutral-50 whitespace-nowrap"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Scan Text
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSave(opp)}
-                  disabled={savingId === opp.id || savedIds[opp.id]}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                    savedIds[opp.id]
-                      ? 'bg-emerald-700 text-white'
-                      : 'bg-[#111111] text-white hover:bg-neutral-800'
-                  }`}
-                >
-                  {savedIds[opp.id] ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      Saved
-                    </>
-                  ) : (
-                    <>
-                      <BookmarkPlus className="w-3.5 h-3.5" />
-                      {savingId === opp.id ? 'Saving...' : 'Save'}
-                    </>
-                  )}
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href={opp.portalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-neutral-300 text-[#111111] rounded-lg hover:bg-neutral-50 whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Official Portal
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => onScanOpportunity(opp)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-neutral-300 text-[#111111] rounded-lg hover:bg-neutral-50 whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Scan Text
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSave(opp)}
+                    disabled={savingId === opp.id || saved}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                      saved
+                        ? 'bg-emerald-700 text-white cursor-default'
+                        : 'bg-[#111111] text-white hover:bg-neutral-800'
+                    }`}
+                  >
+                    {saved ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        Saved
+                      </>
+                    ) : (
+                      <>
+                        <BookmarkPlus className="w-3.5 h-3.5" />
+                        {savingId === opp.id ? 'Saving...' : 'Save'}
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

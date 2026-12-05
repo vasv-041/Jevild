@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import {
+  AlertCircle,
+  Check,
   CheckSquare,
   ExternalLink,
   Plus,
@@ -12,6 +14,7 @@ import {
   createApplicationRecord,
   deleteOpportunity,
   saveOpportunity,
+  updateOpportunity,
 } from '../services/firestoreService';
 import type {
   ApplicationRecord,
@@ -19,6 +22,15 @@ import type {
   SavedOpportunityRecord,
   WorkMode,
 } from '../types/jevild';
+
+function isHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 export function SavedOpportunitiesView({
   opportunities,
@@ -48,6 +60,10 @@ export function SavedOpportunitiesView({
   const [description, setDescription] = useState('');
   const [isAdding, setIsAdding] = useState(false);
   const [trackingId, setTrackingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [editingDeadlineId, setEditingDeadlineId] = useState<string | null>(null);
+  const [deadlineDrafts, setDeadlineDrafts] = useState<Record<string, string>>({});
+  const [savedDeadlineId, setSavedDeadlineId] = useState<string | null>(null);
 
   const trackedOppIds = new Set(applications.map((a) => a.opportunityId));
 
@@ -75,6 +91,14 @@ export function SavedOpportunitiesView({
   const handleManualAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !title.trim() || !company.trim()) return;
+    setActionError(null);
+
+    const trimmedUrl = sourceUrl.trim();
+    if (trimmedUrl && !isHttpUrl(trimmedUrl)) {
+      setActionError('Official Source URL must start with http:// or https://.');
+      return;
+    }
+
     setIsAdding(true);
     try {
       await saveOpportunity({
@@ -83,7 +107,7 @@ export function SavedOpportunitiesView({
         company: company.trim(),
         roleType,
         description: description.trim(),
-        sourceUrl: sourceUrl.trim(),
+        sourceUrl: trimmedUrl,
         location: location.trim(),
         workMode,
         stipendOrSalary: '',
@@ -98,6 +122,10 @@ export function SavedOpportunitiesView({
       setSourceUrl('');
       setDescription('');
       setShowAddForm(false);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to save opportunity right now.',
+      );
     } finally {
       setIsAdding(false);
     }
@@ -105,6 +133,7 @@ export function SavedOpportunitiesView({
 
   const handleStartTracking = async (opp: SavedOpportunityRecord) => {
     if (!user || trackedOppIds.has(opp.id)) return;
+    setActionError(null);
     setTrackingId(opp.id);
     try {
       await createApplicationRecord({
@@ -116,8 +145,40 @@ export function SavedOpportunitiesView({
         notes: '',
         deadline: opp.deadline,
       });
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to start tracking this application.',
+      );
     } finally {
       setTrackingId(null);
+    }
+  };
+
+  const handleSaveDeadline = async (opp: SavedOpportunityRecord) => {
+    setActionError(null);
+    setEditingDeadlineId(opp.id);
+    try {
+      const nextDeadline = (deadlineDrafts[opp.id] ?? opp.deadline).trim();
+      await updateOpportunity(opp.id, { deadline: nextDeadline });
+      setSavedDeadlineId(opp.id);
+      setTimeout(() => setSavedDeadlineId((cur) => (cur === opp.id ? null : cur)), 2000);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to update opportunity deadline.',
+      );
+    } finally {
+      setEditingDeadlineId(null);
+    }
+  };
+
+  const handleDelete = async (oppId: string) => {
+    setActionError(null);
+    try {
+      await deleteOpportunity(oppId);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to remove saved opportunity.',
+      );
     }
   };
 
@@ -127,18 +188,28 @@ export function SavedOpportunitiesView({
         <div>
           <h1 className="text-3xl font-bold text-[#111111]">Saved Opportunities</h1>
           <p className="text-sm text-neutral-600 mt-1">
-            Your bookmarked roles, risk classifications, and application entry points.
+            Your bookmarked roles, risk classifications, deadlines, and application entry points.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setShowAddForm((prev) => !prev)}
+          onClick={() => {
+            setShowAddForm((prev) => !prev);
+            setActionError(null);
+          }}
           className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium bg-[#111111] text-white rounded-lg hover:bg-neutral-800 whitespace-nowrap self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           {showAddForm ? 'Close Form' : 'Add Opportunity'}
         </button>
       </div>
+
+      {actionError && (
+        <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800 flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {showAddForm && (
         <form
@@ -262,7 +333,7 @@ export function SavedOpportunitiesView({
             <button
               type="submit"
               disabled={isAdding}
-              className="px-4 py-2 text-xs font-medium bg-[#111111] text-white rounded-lg hover:bg-neutral-800"
+              className="px-4 py-2 text-xs font-medium bg-[#111111] text-white rounded-lg hover:bg-neutral-800 disabled:opacity-60"
             >
               {isAdding ? 'Saving...' : 'Save Opportunity'}
             </button>
@@ -304,12 +375,13 @@ export function SavedOpportunitiesView({
         <div className="divide-y divide-neutral-200 bg-white border border-neutral-200 rounded-xl overflow-hidden">
           {filtered.map((opp) => {
             const isTracked = trackedOppIds.has(opp.id);
+            const currentDeadline = deadlineDrafts[opp.id] ?? opp.deadline;
             return (
               <div
                 key={opp.id}
                 className="p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
               >
-                <div className="space-y-1.5 min-w-0">
+                <div className="space-y-2 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h2 className="text-lg font-bold text-[#111111]">{opp.title}</h2>
                     <RiskIndicator riskLevel={opp.riskLevel} compact />
@@ -324,12 +396,6 @@ export function SavedOpportunitiesView({
                         <span>{opp.location}</span>
                       </>
                     )}
-                    {opp.deadline && (
-                      <>
-                        <span>·</span>
-                        <span className="tabular-nums">Deadline {opp.deadline}</span>
-                      </>
-                    )}
                     <span>·</span>
                     <span className="capitalize">Source: {opp.source.replace('_', ' ')}</span>
                   </div>
@@ -338,10 +404,44 @@ export function SavedOpportunitiesView({
                       {opp.description}
                     </p>
                   )}
+
+                  {/* Inline Deadline Quick-Editor */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <label className="text-[11px] font-medium text-neutral-500">
+                      Deadline:
+                    </label>
+                    <input
+                      type="date"
+                      value={currentDeadline}
+                      onChange={(e) =>
+                        setDeadlineDrafts((prev) => ({
+                          ...prev,
+                          [opp.id]: e.target.value,
+                        }))
+                      }
+                      className="px-2 py-1 text-xs border border-neutral-300 rounded-md tabular-nums bg-white"
+                    />
+                    {currentDeadline !== opp.deadline && (
+                      <button
+                        type="button"
+                        onClick={() => handleSaveDeadline(opp)}
+                        disabled={editingDeadlineId === opp.id}
+                        className="px-2.5 py-1 text-[11px] font-medium bg-[#111111] text-white rounded-md hover:bg-neutral-800"
+                      >
+                        {editingDeadlineId === opp.id ? 'Saving...' : 'Save Date'}
+                      </button>
+                    )}
+                    {savedDeadlineId === opp.id && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
+                        <Check className="w-3 h-3" />
+                        Date saved
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {opp.sourceUrl && /^https?:\/\//i.test(opp.sourceUrl) && (
+                  {opp.sourceUrl && isHttpUrl(opp.sourceUrl) && (
                     <a
                       href={opp.sourceUrl}
                       target="_blank"
@@ -387,7 +487,7 @@ export function SavedOpportunitiesView({
                   )}
                   <button
                     type="button"
-                    onClick={() => deleteOpportunity(opp.id)}
+                    onClick={() => handleDelete(opp.id)}
                     className="p-2 text-neutral-400 hover:text-red-700 transition-colors"
                     title="Remove saved opportunity"
                     aria-label="Remove saved opportunity"

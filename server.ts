@@ -144,6 +144,13 @@ app.post('/api/analyze', requireFirebaseAuth, async (req: AuthenticatedRequest, 
       return;
     }
 
+    if (message.startsWith('AI_GATEWAY_VERIFICATION_REQUIRED')) {
+      res.status(402).json({
+        error: message.replace('AI_GATEWAY_VERIFICATION_REQUIRED: ', ''),
+      });
+      return;
+    }
+
     if (message.includes('429') || message.includes('RESOURCE_EXHAUSTED')) {
       res.status(429).json({
         error: 'AI analysis quota is temporarily exhausted. Please try again shortly.',

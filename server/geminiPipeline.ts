@@ -133,6 +133,11 @@ Return ONLY a valid JSON object matching this exact TypeScript shape:
     if (res.status === 429) {
       throw new Error('RESOURCE_EXHAUSTED: 429');
     }
+    if (res.status === 403 && errBody.includes('customer_verification_required')) {
+      throw new Error(
+        'AI_GATEWAY_VERIFICATION_REQUIRED: Vercel AI Gateway requires a verified credit card in Vercel Dashboard, or set a free GEMINI_API_KEY in Vercel Environment Variables.',
+      );
+    }
     throw new Error(`AI_GATEWAY_ERROR_${res.status}: ${errBody.slice(0, 200)}`);
   }
 
@@ -140,6 +145,12 @@ Return ONLY a valid JSON object matching this exact TypeScript shape:
     choices?: { message?: { content?: string } }[];
   };
   return (data.choices?.[0]?.message?.content ?? '').trim();
+}
+
+function stripJsonCodeFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenced ? fenced[1].trim() : trimmed;
 }
 
 function calibrateRiskLevel(
@@ -338,7 +349,7 @@ export async function runFraudIntelligencePipeline(params: {
 
   let parsedJson: unknown;
   try {
-    parsedJson = JSON.parse(rawText);
+    parsedJson = JSON.parse(stripJsonCodeFences(rawText));
   } catch {
     throw new Error('AI_INVALID_JSON');
   }

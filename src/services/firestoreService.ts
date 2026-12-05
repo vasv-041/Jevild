@@ -60,8 +60,8 @@ export async function ensureUserProfile(user: User): Promise<UserProfileRecord> 
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const data = snap.data();
-      return {
-        uid: data.uid,
+      const normalized = {
+        uid: data.uid || user.uid,
         displayName: data.displayName || user.displayName || 'Jevild User',
         email: data.email || user.email || '',
         education: data.education || '',
@@ -77,6 +77,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfileRecord> 
         createdAt: toDateOrNull(data.createdAt),
         updatedAt: toDateOrNull(data.updatedAt),
       };
+      return normalized;
     }
 
     const newProfilePayload = {
@@ -312,6 +313,36 @@ export async function saveOpportunity(params: {
     return opportunityId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateOpportunity(
+  opportunityId: string,
+  updates: Partial<
+    Pick<
+      SavedOpportunityRecord,
+      'deadline' | 'description' | 'sourceUrl' | 'location' | 'workMode' | 'stipendOrSalary'
+    >
+  >,
+): Promise<void> {
+  const path = `opportunities/${opportunityId}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if (updates.deadline !== undefined) payload.deadline = clampString(updates.deadline, 40);
+  if (updates.description !== undefined) payload.description = clampString(updates.description, 5000);
+  if (updates.sourceUrl !== undefined) payload.sourceUrl = clampString(updates.sourceUrl, 1000);
+  if (updates.location !== undefined) payload.location = clampString(updates.location, 160);
+  if (updates.workMode !== undefined) payload.workMode = updates.workMode;
+  if (updates.stipendOrSalary !== undefined) {
+    payload.stipendOrSalary = clampString(updates.stipendOrSalary, 120);
+  }
+
+  try {
+    await updateDoc(doc(db, 'opportunities', opportunityId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

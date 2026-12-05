@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Chrome,
@@ -21,10 +21,21 @@ import type {
   AnalyzeApiResponse,
   FraudScanRecord,
   InputType,
+  SavedOpportunityRecord,
 } from '../types/jevild';
+
+function isValidHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 export function SafetyCentreView({
   scans,
+  opportunities,
   selectedScan,
   onSelectScan,
   prefillContent,
@@ -32,6 +43,7 @@ export function SafetyCentreView({
   onClearPrefill,
 }: {
   scans: FraudScanRecord[];
+  opportunities: SavedOpportunityRecord[];
   selectedScan: FraudScanRecord | null;
   onSelectScan: (scan: FraudScanRecord | null) => void;
   prefillContent?: string;
@@ -39,13 +51,25 @@ export function SafetyCentreView({
   onClearPrefill?: () => void;
 }) {
   const { user, profile, getFreshIdToken } = useAuth();
-  const [inputMode, setInputMode] = useState<InputType>(prefillUrl && !prefillContent ? 'url' : 'text');
+  const [inputMode, setInputMode] = useState<InputType>(
+    prefillUrl && !prefillContent ? 'url' : 'text',
+  );
   const [textInput, setTextInput] = useState(prefillContent || '');
   const [urlInput, setUrlInput] = useState(prefillUrl || '');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSavingOpp, setIsSavingOpp] = useState(false);
   const [savedScanIds, setSavedScanIds] = useState<Record<string, boolean>>({});
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (prefillContent !== undefined || prefillUrl !== undefined) {
+      setInputMode(prefillUrl && !prefillContent ? 'url' : 'text');
+      if (prefillContent !== undefined) setTextInput(prefillContent);
+      if (prefillUrl !== undefined) setUrlInput(prefillUrl);
+      setErrorMsg(null);
+    }
+  }, [prefillContent, prefillUrl]);
 
   const handleLoadScenario = (scenarioId: 'A' | 'B' | 'C') => {
     const scenario = HACKATHON_SCENARIOS.find((s) => s.id === scenarioId);
@@ -57,20 +81,37 @@ export function SafetyCentreView({
     onClearPrefill?.();
   };
 
+  const handleClearInputs = () => {
+    setTextInput('');
+    setUrlInput('');
+    setErrorMsg(null);
+    onClearPrefill?.();
+  };
+
   const handleRunAnalysis = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
 
     setErrorMsg(null);
+    const trimmedUrl = urlInput.trim();
+    const trimmedText = textInput.trim();
 
     if (inputMode === 'url') {
-      if (!urlInput.trim()) {
+      if (!trimmedUrl || !isValidHttpUrl(trimmedUrl)) {
         setErrorMsg('Please enter a valid http:// or https:// job listing URL.');
         return;
       }
-    } else if (textInput.trim().length < 15) {
-      setErrorMsg('Please paste at least 15 characters of the job post, internship, or recruiter message.');
-      return;
+    } else {
+      if (trimmedText.length < 15) {
+        setErrorMsg(
+          'Please paste at least 15 characters of the job post, internship, or recruiter message.',
+        );
+        return;
+      }
+      if (trimmedUrl && !isValidHttpUrl(trimmedUrl)) {
+        setErrorMsg('Optional Source URL must begin with http:// or https://.');
+        return;
+      }
     }
 
     setIsAnalyzing(true);
@@ -84,8 +125,8 @@ export function SafetyCentreView({
         },
         body: JSON.stringify({
           inputType: inputMode,
-          content: inputMode === 'url' ? '' : textInput.trim(),
-          sourceUrl: urlInput.trim(),
+          content: inputMode === 'url' ? '' : trimmedText,
+          sourceUrl: trimmedUrl,
         }),
       });
 
@@ -115,6 +156,7 @@ export function SafetyCentreView({
       };
 
       onSelectScan(createdRecord);
+      onClearPrefill?.();
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -128,6 +170,7 @@ export function SafetyCentreView({
 
   const handleSaveAnalyzedOpportunity = async (scan: FraudScanRecord) => {
     if (!user) return;
+    setErrorMsg(null);
     setIsSavingOpp(true);
     try {
       const isIntern = scan.title.toLowerCase().includes('intern');
@@ -154,17 +197,36 @@ export function SafetyCentreView({
         source: scan.inputType === 'extension' ? 'extension' : 'safety_centre',
       });
       setSavedScanIds((prev) => ({ ...prev, [scan.id]: true }));
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to save opportunity to your account.',
+      );
     } finally {
       setIsSavingOpp(false);
     }
   };
 
   const handleDeleteScan = async (scanId: string) => {
-    await deleteScanReport(scanId);
-    if (selectedScan?.id === scanId) {
-      onSelectScan(null);
+    setErrorMsg(null);
+    setDeletingId(scanId);
+    try {
+      await deleteScanReport(scanId);
+      if (selectedScan?.id === scanId) {
+        onSelectScan(null);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to delete scan report.',
+      );
+    } finally {
+      setDeletingId(null);
     }
   };
+
+  const isSelectedScanSaved = selectedScan
+    ? Boolean(savedScanIds[selectedScan.id]) ||
+      opportunities.some((o) => o.scanId === selectedScan.id)
+    : false;
 
   return (
     <div className="space-y-8">
@@ -182,43 +244,64 @@ export function SafetyCentreView({
           className="lg:col-span-8 bg-white border border-neutral-200 rounded-xl p-6 space-y-5"
         >
           {/* Mode Tabs */}
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-neutral-100 rounded-lg w-fit">
-            <button
-              type="button"
-              onClick={() => setInputMode('text')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                inputMode === 'text'
-                  ? 'bg-white text-[#111111] shadow-sm'
-                  : 'text-neutral-600 hover:text-[#111111]'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              Paste Text
-            </button>
-            <button
-              type="button"
-              onClick={() => setInputMode('url')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                inputMode === 'url'
-                  ? 'bg-white text-[#111111] shadow-sm'
-                  : 'text-neutral-600 hover:text-[#111111]'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" />
-              Enter URL
-            </button>
-            <button
-              type="button"
-              onClick={() => setInputMode('extension')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                inputMode === 'extension'
-                  ? 'bg-white text-[#111111] shadow-sm'
-                  : 'text-neutral-600 hover:text-[#111111]'
-              }`}
-            >
-              <Chrome className="w-3.5 h-3.5" />
-              Extension Page Extract
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-neutral-100 rounded-lg w-fit">
+              <button
+                type="button"
+                onClick={() => {
+                  setInputMode('text');
+                  setErrorMsg(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  inputMode === 'text'
+                    ? 'bg-white text-[#111111] shadow-sm'
+                    : 'text-neutral-600 hover:text-[#111111]'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Paste Text
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInputMode('url');
+                  setErrorMsg(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  inputMode === 'url'
+                    ? 'bg-white text-[#111111] shadow-sm'
+                    : 'text-neutral-600 hover:text-[#111111]'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                Enter URL
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInputMode('extension');
+                  setErrorMsg(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  inputMode === 'extension'
+                    ? 'bg-white text-[#111111] shadow-sm'
+                    : 'text-neutral-600 hover:text-[#111111]'
+                }`}
+              >
+                <Chrome className="w-3.5 h-3.5" />
+                Extension Page Extract
+              </button>
+            </div>
+
+            {(textInput || urlInput) && (
+              <button
+                type="button"
+                onClick={handleClearInputs}
+                className="text-xs text-neutral-500 hover:text-[#111111] px-2 py-1"
+              >
+                Clear Inputs
+              </button>
+            )}
           </div>
 
           {/* Hackathon Demo Scenario Quick-Loaders */}
@@ -366,7 +449,7 @@ export function SafetyCentreView({
           createdAt={selectedScan.createdAt}
           onSaveOpportunity={() => handleSaveAnalyzedOpportunity(selectedScan)}
           isSavingOpportunity={isSavingOpp}
-          opportunitySaved={Boolean(savedScanIds[selectedScan.id])}
+          opportunitySaved={isSelectedScanSaved}
         />
       )}
 
@@ -426,8 +509,9 @@ export function SafetyCentreView({
                     <RiskIndicator riskLevel={scan.riskLevel} compact />
                     <button
                       type="button"
+                      disabled={deletingId === scan.id}
                       onClick={() => handleDeleteScan(scan.id)}
-                      className="p-1.5 text-neutral-400 hover:text-red-700 transition-colors"
+                      className="p-1.5 text-neutral-400 hover:text-red-700 disabled:opacity-40 transition-colors"
                       title="Delete scan report"
                       aria-label="Delete scan report"
                     >

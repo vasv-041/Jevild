@@ -42,14 +42,25 @@ function JevildWorkspace() {
   const [prefillContent, setPrefillContent] = useState<string | undefined>(undefined);
   const [prefillUrl, setPrefillUrl] = useState<string | undefined>(undefined);
 
-  // Support deep-linking from Chrome Extension (?section=safety-centre&prefillUrl=...)
+  // Support deep-linking from Chrome Extension (?section=safety-centre&url=...)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const sec = params.get('section') as NavSection | null;
     const url = params.get('url');
     const title = params.get('title');
     const summary = params.get('summary');
-    if (sec) {
+    const validSections: NavSection[] = [
+      'dashboard',
+      'discover',
+      'safety-centre',
+      'saved',
+      'applications',
+      'calendar',
+      'analytics',
+      'profile',
+      'settings',
+    ];
+    if (sec && validSections.includes(sec)) {
       setActiveSection(sec);
     }
     if (url || summary) {
@@ -57,6 +68,9 @@ function JevildWorkspace() {
       if (summary) {
         setPrefillContent(`${title ? `${title}\n\n` : ''}${summary}`);
       }
+    }
+    if (sec || url || summary) {
+      window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
 
@@ -108,6 +122,7 @@ function JevildWorkspace() {
   };
 
   const handleScanDiscoverOpportunity = (opp: DiscoverOpportunityTemplate) => {
+    setSelectedScan(null);
     setPrefillContent(
       `${opp.title} — ${opp.company}\nLocation: ${opp.location} (${opp.workMode})\nOfficial Portal: ${opp.portalUrl}\n\n${opp.description}`,
     );
@@ -116,6 +131,7 @@ function JevildWorkspace() {
   };
 
   const handleScanText = (content: string, url: string) => {
+    setSelectedScan(null);
     setPrefillContent(content);
     setPrefillUrl(url);
     setActiveSection('safety-centre');
@@ -127,6 +143,10 @@ function JevildWorkspace() {
       onNavigate={setActiveSection}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
+      scans={scans}
+      opportunities={opportunities}
+      applications={applications}
+      onSelectScan={handleOpenScan}
       userDisplayName={profile?.displayName || user.displayName || 'Jevild User'}
       userEmail={profile?.email || user.email || ''}
       notifications={notifications}
@@ -147,6 +167,7 @@ function JevildWorkspace() {
 
       {activeSection === 'discover' && (
         <DiscoverView
+          opportunities={opportunities}
           searchQuery={searchQuery}
           onScanOpportunity={handleScanDiscoverOpportunity}
           onOpenProfile={() => setActiveSection('profile')}
@@ -156,6 +177,7 @@ function JevildWorkspace() {
       {activeSection === 'safety-centre' && (
         <SafetyCentreView
           scans={scans}
+          opportunities={opportunities}
           selectedScan={selectedScan}
           onSelectScan={setSelectedScan}
           prefillContent={prefillContent}

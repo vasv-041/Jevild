@@ -176,6 +176,13 @@ export default async function handler(
       return;
     }
 
+    if (message.startsWith('AI_GATEWAY_VERIFICATION_REQUIRED')) {
+      sendJson(res, 402, {
+        error: message.replace('AI_GATEWAY_VERIFICATION_REQUIRED: ', ''),
+      });
+      return;
+    }
+
     if (message.includes('429') || message.includes('RESOURCE_EXHAUSTED')) {
       sendJson(res, 429, {
         error: 'AI analysis quota is temporarily exhausted. Please try again shortly.',

@@ -28,9 +28,8 @@ export function DashboardView({
 
   const totalScans = scans.length;
   const lowRiskScans = scans.filter((s) => s.riskLevel === 'low').length;
-  const mediumOrUnverifiedScans = scans.filter(
-    (s) => s.riskLevel === 'medium' || s.riskLevel === 'unverified',
-  ).length;
+  const mediumRiskScans = scans.filter((s) => s.riskLevel === 'medium').length;
+  const unverifiedScans = scans.filter((s) => s.riskLevel === 'unverified').length;
   const highRiskScans = scans.filter((s) => s.riskLevel === 'high').length;
   const clearRate =
     totalScans > 0 ? Math.round((lowRiskScans / totalScans) * 100) : null;
@@ -75,12 +74,12 @@ export function DashboardView({
 
   const recentScans = filteredScans.slice(0, 5);
 
-  // SVG Donut math from actual scans
+  // SVG Donut math from actual scans across all 4 risk categories
   const radius = 44;
   const circumference = 2 * Math.PI * radius;
   const lowArc = totalScans > 0 ? (lowRiskScans / totalScans) * circumference : 0;
-  const medArc =
-    totalScans > 0 ? (mediumOrUnverifiedScans / totalScans) * circumference : 0;
+  const medArc = totalScans > 0 ? (mediumRiskScans / totalScans) * circumference : 0;
+  const unvArc = totalScans > 0 ? (unverifiedScans / totalScans) * circumference : 0;
   const highArc = totalScans > 0 ? (highRiskScans / totalScans) * circumference : 0;
 
   return (
@@ -279,6 +278,18 @@ export function DashboardView({
                       strokeDashoffset={-lowArc}
                     />
                   )}
+                  {unvArc > 0 && (
+                    <circle
+                      cx="56"
+                      cy="56"
+                      r={radius}
+                      fill="none"
+                      stroke="#2563EB"
+                      strokeWidth="12"
+                      strokeDasharray={`${unvArc} ${circumference}`}
+                      strokeDashoffset={-(lowArc + medArc)}
+                    />
+                  )}
                   {highArc > 0 && (
                     <circle
                       cx="56"
@@ -288,7 +299,7 @@ export function DashboardView({
                       stroke="#DC2626"
                       strokeWidth="12"
                       strokeDasharray={`${highArc} ${circumference}`}
-                      strokeDashoffset={-(lowArc + medArc)}
+                      strokeDashoffset={-(lowArc + medArc + unvArc)}
                     />
                   )}
                 </svg>
@@ -300,22 +311,39 @@ export function DashboardView({
                 </div>
               </div>
 
-              <div className="flex-1 w-full space-y-2.5 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-neutral-700">Low Risk</span>
+              <div className="flex-1 w-full space-y-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-neutral-700">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-700 shrink-0" />
+                    Low Risk
+                  </span>
                   <span className="font-semibold text-emerald-700 tabular-nums">
                     {lowRiskScans} ({Math.round((lowRiskScans / totalScans) * 100)}%)
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-neutral-700">Needs Review / Unverified</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-neutral-700">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-600 shrink-0" />
+                    Medium Risk
+                  </span>
                   <span className="font-semibold text-amber-700 tabular-nums">
-                    {mediumOrUnverifiedScans} (
-                    {Math.round((mediumOrUnverifiedScans / totalScans) * 100)}%)
+                    {mediumRiskScans} ({Math.round((mediumRiskScans / totalScans) * 100)}%)
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-neutral-700">High Risk Flagged</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-neutral-700">
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0" />
+                    Unverified
+                  </span>
+                  <span className="font-semibold text-blue-700 tabular-nums">
+                    {unverifiedScans} ({Math.round((unverifiedScans / totalScans) * 100)}%)
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 text-neutral-700">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-600 shrink-0" />
+                    High Risk
+                  </span>
                   <span className="font-semibold text-red-700 tabular-nums">
                     {highRiskScans} ({Math.round((highRiskScans / totalScans) * 100)}%)
                   </span>

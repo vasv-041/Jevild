@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Lock, Trash2 } from 'lucide-react';
+import { AlertCircle, Check, Lock, Trash2 } from 'lucide-react';
 import {
   deleteApplicationRecord,
   updateApplicationRecord,
@@ -36,6 +36,7 @@ export function ApplicationsView({
   const [editingDeadlines, setEditingDeadlines] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savedToastId, setSavedToastId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const oppMap = new Map(opportunities.map((o) => [o.id, o]));
 
@@ -56,6 +57,7 @@ export function ApplicationsView({
     app: ApplicationRecord,
     nextStatus: ApplicationStatus,
   ) => {
+    setActionError(null);
     setSavingId(app.id);
     try {
       await updateApplicationRecord({
@@ -63,12 +65,17 @@ export function ApplicationsView({
         existingStatus: app.status,
         updates: { status: nextStatus },
       });
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to update application status.',
+      );
     } finally {
       setSavingId(null);
     }
   };
 
   const handleSaveDetails = async (app: ApplicationRecord) => {
+    setActionError(null);
     setSavingId(app.id);
     try {
       await updateApplicationRecord({
@@ -81,8 +88,23 @@ export function ApplicationsView({
       });
       setSavedToastId(app.id);
       setTimeout(() => setSavedToastId((cur) => (cur === app.id ? null : cur)), 2000);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to save notes or deadline.',
+      );
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const handleDelete = async (applicationId: string) => {
+    setActionError(null);
+    try {
+      await deleteApplicationRecord(applicationId);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to delete application record.',
+      );
     }
   };
 
@@ -103,6 +125,13 @@ export function ApplicationsView({
           Track from Saved Opportunities →
         </button>
       </div>
+
+      {actionError && (
+        <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800 flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {/* Status Filter Bar */}
       <div className="flex flex-wrap items-center gap-1 p-1 bg-neutral-100 rounded-lg w-fit">
@@ -225,7 +254,7 @@ export function ApplicationsView({
 
                     <button
                       type="button"
-                      onClick={() => deleteApplicationRecord(app.id)}
+                      onClick={() => handleDelete(app.id)}
                       className="p-2 text-neutral-400 hover:text-red-700 transition-colors"
                       title="Delete application record"
                       aria-label="Delete application record"

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -16,7 +16,13 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { UserNotificationRecord } from '../types/jevild';
+import { DISCOVER_OPPORTUNITIES } from '../data/scenarios';
+import type {
+  ApplicationRecord,
+  FraudScanRecord,
+  SavedOpportunityRecord,
+  UserNotificationRecord,
+} from '../types/jevild';
 
 export type NavSection =
   | 'dashboard'
@@ -46,6 +52,10 @@ export function AppLayout({
   onNavigate,
   searchQuery,
   onSearchChange,
+  scans,
+  opportunities,
+  applications,
+  onSelectScan,
   userDisplayName,
   userEmail,
   notifications,
@@ -57,6 +67,10 @@ export function AppLayout({
   onNavigate: (section: NavSection) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  scans: FraudScanRecord[];
+  opportunities: SavedOpportunityRecord[];
+  applications: ApplicationRecord[];
+  onSelectScan: (scan: FraudScanRecord) => void;
   userDisplayName: string;
   userEmail: string;
   notifications: UserNotificationRecord[];
@@ -66,19 +80,92 @@ export function AppLayout({
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (searchContainerRef.current && !searchContainerRef.current.contains(target)) {
+        setSearchFocused(false);
+      }
+      if (notifContainerRef.current && !notifContainerRef.current.contains(target)) {
+        setNotifOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSearchFocused(false);
+        setNotifOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const initials = userDisplayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || '')
-    .join('') || 'JV';
+  const initials =
+    userDisplayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() || '')
+      .join('') || 'JV';
 
   const handleSelectNav = (id: NavSection) => {
     onNavigate(id);
     setMobileMenuOpen(false);
   };
+
+  const q = searchQuery.trim().toLowerCase();
+  const matchedScans = q
+    ? scans
+        .filter(
+          (s) =>
+            s.title.toLowerCase().includes(q) ||
+            s.company.toLowerCase().includes(q),
+        )
+        .slice(0, 3)
+    : [];
+  const matchedOpps = q
+    ? opportunities
+        .filter(
+          (o) =>
+            o.title.toLowerCase().includes(q) ||
+            o.company.toLowerCase().includes(q),
+        )
+        .slice(0, 3)
+    : [];
+  const matchedApps = q
+    ? applications
+        .filter(
+          (a) =>
+            a.roleTitle.toLowerCase().includes(q) ||
+            a.company.toLowerCase().includes(q),
+        )
+        .slice(0, 3)
+    : [];
+  const matchedDiscover = q
+    ? DISCOVER_OPPORTUNITIES.filter(
+        (d) =>
+          d.title.toLowerCase().includes(q) ||
+          d.company.toLowerCase().includes(q) ||
+          d.skills.some((sk) => sk.toLowerCase().includes(q)),
+      ).slice(0, 3)
+    : [];
+  const hasGlobalResults =
+    matchedScans.length +
+      matchedOpps.length +
+      matchedApps.length +
+      matchedDiscover.length >
+    0;
 
   return (
     <div className="min-h-screen flex bg-[#FAFAFA] text-[#111111]">
@@ -156,7 +243,7 @@ export function AppLayout({
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
         <header className="h-16 bg-white border-b border-neutral-200 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-3 flex-1 max-w-xl">
+          <div className="flex items-center gap-3 flex-1 max-w-xl" ref={searchContainerRef}>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -168,18 +255,135 @@ export function AppLayout({
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="search"
+                type="text"
                 value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search scans, saved roles, or companies..."
-                className="w-full pl-9 pr-3 py-2 text-sm bg-neutral-100 border border-neutral-200 rounded-lg text-[#111111] placeholder:text-neutral-500 focus:outline-none focus:bg-white focus:border-neutral-400"
+                onFocus={() => setSearchFocused(true)}
+                onChange={(e) => {
+                  onSearchChange(e.target.value);
+                  setSearchFocused(true);
+                }}
+                placeholder="Search scans, saved roles, applications, or Discover..."
+                className="w-full pl-9 pr-8 py-2 text-sm bg-neutral-100 border border-neutral-200 rounded-lg text-[#111111] placeholder:text-neutral-500 focus:outline-none focus:bg-white focus:border-neutral-400"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-[#111111]"
+                  aria-label="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {/* Live Cross-Workspace Search Dropdown */}
+              {searchFocused && q.length >= 1 && (
+                <div className="absolute left-0 right-0 mt-2 bg-white border border-neutral-200 rounded-xl shadow-lg z-40 overflow-hidden max-h-96 overflow-y-auto">
+                  {!hasGlobalResults ? (
+                    <div className="p-4 text-xs text-neutral-500">
+                      No matching scans, saved opportunities, applications, or Discover listings for “{searchQuery.trim()}”.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-neutral-100">
+                      {matchedScans.map((s) => (
+                        <button
+                          key={`search-scan-${s.id}`}
+                          type="button"
+                          onClick={() => {
+                            onSelectScan(s);
+                            setSearchFocused(false);
+                          }}
+                          className="w-full text-left px-4 py-2.5 hover:bg-neutral-50 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#111111] truncate">
+                              {s.title}
+                            </div>
+                            <div className="text-[11px] text-neutral-500 truncate">
+                              {s.company} · Scan Report
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-medium text-neutral-600 uppercase shrink-0">
+                            {s.riskLevel}
+                          </span>
+                        </button>
+                      ))}
+
+                      {matchedOpps.map((o) => (
+                        <button
+                          key={`search-opp-${o.id}`}
+                          type="button"
+                          onClick={() => {
+                            onNavigate('saved');
+                            setSearchFocused(false);
+                          }}
+                          className="w-full text-left px-4 py-2.5 hover:bg-neutral-50 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#111111] truncate">
+                              {o.title}
+                            </div>
+                            <div className="text-[11px] text-neutral-500 truncate">
+                              {o.company} · Saved Opportunity
+                            </div>
+                          </div>
+                          <span className="text-[11px] text-neutral-500 shrink-0">Saved</span>
+                        </button>
+                      ))}
+
+                      {matchedApps.map((a) => (
+                        <button
+                          key={`search-app-${a.id}`}
+                          type="button"
+                          onClick={() => {
+                            onNavigate('applications');
+                            setSearchFocused(false);
+                          }}
+                          className="w-full text-left px-4 py-2.5 hover:bg-neutral-50 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#111111] truncate">
+                              {a.roleTitle}
+                            </div>
+                            <div className="text-[11px] text-neutral-500 truncate">
+                              {a.company} · Application ({a.status})
+                            </div>
+                          </div>
+                          <span className="text-[11px] text-neutral-500 shrink-0">Tracker</span>
+                        </button>
+                      ))}
+
+                      {matchedDiscover.map((d) => (
+                        <button
+                          key={`search-disc-${d.id}`}
+                          type="button"
+                          onClick={() => {
+                            onNavigate('discover');
+                            setSearchFocused(false);
+                          }}
+                          className="w-full text-left px-4 py-2.5 hover:bg-neutral-50 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#111111] truncate">
+                              {d.title}
+                            </div>
+                            <div className="text-[11px] text-neutral-500 truncate">
+                              {d.company} · Discover Portal
+                            </div>
+                          </div>
+                          <span className="text-[11px] text-neutral-500 shrink-0">Discover</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
             {/* Real Notifications Dropdown */}
-            <div className="relative">
+            <div className="relative" ref={notifContainerRef}>
               <button
                 type="button"
                 onClick={() => setNotifOpen((prev) => !prev)}

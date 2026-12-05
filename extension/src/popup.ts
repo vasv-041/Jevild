@@ -29,16 +29,23 @@ function el<T extends HTMLElement>(id: string): T {
   return node as T;
 }
 
-function showError(msg: string) {
+function showError(msg: string, showRefreshToken = false) {
   const box = el<HTMLDivElement>('errorBox');
   box.textContent = msg;
   box.classList.remove('hidden');
+  const refreshBtn = el<HTMLButtonElement>('refreshTokenBtn');
+  if (showRefreshToken) {
+    refreshBtn.classList.remove('hidden');
+  } else {
+    refreshBtn.classList.add('hidden');
+  }
 }
 
 function clearError() {
   const box = el<HTMLDivElement>('errorBox');
   box.textContent = '';
   box.classList.add('hidden');
+  el<HTMLButtonElement>('refreshTokenBtn').classList.add('hidden');
 }
 
 async function getConfig(): Promise<ExtensionConfig> {
@@ -66,6 +73,18 @@ el<HTMLButtonElement>('cancelSettingsBtn').addEventListener('click', () => {
   el<HTMLElement>('settingsPanel').classList.add('hidden');
 });
 
+el<HTMLButtonElement>('refreshTokenBtn').addEventListener('click', async () => {
+  const cfg = await getConfig();
+  const baseUrl =
+    cfg.serverUrl ||
+    el<HTMLInputElement>('serverUrlInput').value.trim().replace(/\/+$/, '');
+  if (!baseUrl || !/^https?:\/\//i.test(baseUrl)) {
+    el<HTMLElement>('settingsPanel').classList.remove('hidden');
+    return;
+  }
+  await chrome.tabs.create({ url: `${baseUrl}/?section=settings` });
+});
+
 el<HTMLButtonElement>('saveConfigBtn').addEventListener('click', async () => {
   const serverUrl = el<HTMLInputElement>('serverUrlInput').value
     .trim()
@@ -80,6 +99,7 @@ el<HTMLButtonElement>('saveConfigBtn').addEventListener('click', async () => {
 
   await chrome.storage.local.set({ serverUrl, idToken });
   el<HTMLDivElement>('settingsStatus').textContent = 'Connection saved.';
+  clearError();
   setTimeout(() => {
     el<HTMLElement>('settingsPanel').classList.add('hidden');
   }, 500);
@@ -91,7 +111,9 @@ el<HTMLButtonElement>('extractBtn').addEventListener('click', async () => {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) {
-      showError('Navigate to an active http:// or https:// job listing tab first.');
+      showError(
+        'Cannot inspect browser internal or extension tabs. Navigate to an active https:// job listing page first.',
+      );
       return;
     }
 
@@ -114,7 +136,9 @@ el<HTMLButtonElement>('extractBtn').addEventListener('click', async () => {
 
     const extracted = results[0]?.result;
     if (!extracted || extracted.text.length < 20) {
-      showError('Could not extract enough visible text from this page.');
+      showError(
+        'Could not extract enough visible text from this page. Try scrolling down or copy-pasting the listing into the Jevild Safety Centre.',
+      );
       return;
     }
 
@@ -165,6 +189,14 @@ el<HTMLButtonElement>('analyzeBtn').addEventListener('click', async () => {
     });
 
     const data = await response.json();
+    if (response.status === 401) {
+      el<HTMLElement>('settingsPanel').classList.remove('hidden');
+      showError(
+        'Your Jevild session token expired (Firebase tokens expire every hour). Click below to copy a fresh token from Jevild Settings.',
+        true,
+      );
+      return;
+    }
     if (!response.ok) {
       throw new Error(data.error || 'Analysis failed.');
     }
@@ -243,6 +275,9 @@ el<HTMLButtonElement>('saveOppBtn').addEventListener('click', async () => {
   try {
     // Decode UID from JWT payload without verifying signature (Firestore REST verifies it server-side)
     const jwtParts = cfg.idToken.split('.');
+    if (jwtParts.length < 2) {
+      throw new Error('Invalid session token format.');
+    }
     const payloadJson = JSON.parse(atob(jwtParts[1].replace(/-/g, '+').replace(/_/g, '/')));
     const uid = payloadJson.user_id || payloadJson.sub;
     const nowIso = new Date().toISOString();
@@ -284,8 +319,12 @@ el<HTMLButtonElement>('saveOppBtn').addEventListener('click', async () => {
       body: JSON.stringify(body),
     });
 
+    if (res.status === 401) {
+      statusEl.textContent = 'Session token expired. Refresh it in Jevild Settings to save.';
+      return;
+    }
     if (!res.ok) {
-      throw new Error('Could not save directly (token may have expired).');
+      throw new Error('Could not save directly (permission or validation error).');
     }
     statusEl.textContent = 'Saved to your Jevild Saved Opportunities.';
   } catch (err) {

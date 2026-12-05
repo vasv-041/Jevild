@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Check, Chrome, Copy, KeyRound, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, Chrome, Copy, KeyRound, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { updateUserProfile } from '../services/firestoreService';
 
 export function SettingsView() {
   const { user, profile, setProfile, getFreshIdToken } = useAuth();
   const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsError, setPrefsError] = useState<string | null>(null);
   const [extensionToken, setExtensionToken] = useState<string>('');
   const [copiedToken, setCopiedToken] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -19,10 +20,15 @@ export function SettingsView() {
     value: boolean,
   ) => {
     if (!user || !profile) return;
+    setPrefsError(null);
     setSavingPrefs(true);
     try {
       await updateUserProfile(user.uid, { [field]: value });
       setProfile({ ...profile, [field]: value, updatedAt: new Date() });
+    } catch (err) {
+      setPrefsError(
+        err instanceof Error ? err.message : 'Unable to save preference setting.',
+      );
     } finally {
       setSavingPrefs(false);
     }
@@ -41,13 +47,18 @@ export function SettingsView() {
   };
 
   const copyText = async (text: string, which: 'token' | 'url') => {
-    await navigator.clipboard.writeText(text);
-    if (which === 'token') {
-      setCopiedToken(true);
-      setTimeout(() => setCopiedToken(false), 2000);
-    } else {
-      setCopiedUrl(true);
-      setTimeout(() => setCopiedUrl(false), 2000);
+    setTokenError(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      if (which === 'token') {
+        setCopiedToken(true);
+        setTimeout(() => setCopiedToken(false), 2000);
+      } else {
+        setCopiedUrl(true);
+        setTimeout(() => setCopiedUrl(false), 2000);
+      }
+    } catch {
+      setTokenError('Clipboard access was blocked by the browser. Select and copy the text manually.');
     }
   };
 
@@ -65,6 +76,13 @@ export function SettingsView() {
         <h2 className="text-lg font-bold text-[#111111]">
           Safety & Notification Preferences
         </h2>
+
+        {prefsError && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{prefsError}</span>
+          </div>
+        )}
 
         <div className="flex items-start justify-between gap-4 py-3 border-b border-neutral-100">
           <div>
