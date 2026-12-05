@@ -141,9 +141,15 @@ Return ONLY a valid JSON object matching this exact TypeScript shape:
     throw new Error(`AI_GATEWAY_ERROR_${res.status}: ${errBody.slice(0, 200)}`);
   }
 
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
+  const rawGatewayText = await res.text();
+  let data: { choices?: { message?: { content?: string } }[] };
+  try {
+    data = JSON.parse(rawGatewayText) as {
+      choices?: { message?: { content?: string } }[];
+    };
+  } catch {
+    throw new Error('AI_INVALID_JSON: Gateway returned non-JSON response.');
+  }
   return (data.choices?.[0]?.message?.content ?? '').trim();
 }
 

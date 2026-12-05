@@ -53,145 +53,158 @@ async function readJsonBody(req: IncomingMessage & { body?: unknown }): Promise<
   return raw ? JSON.parse(raw) : {};
 }
 
+function isAllowedCorsOrigin(origin: string, host?: string): boolean {
+  if (origin.startsWith('chrome-extension://')) return true;
+  if (host && origin === `https://${host}`) return true;
+  if (process.env.APP_URL && origin === process.env.APP_URL) return true;
+  if (/^https:\/\/ais-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(origin)) return true;
+  if (origin === 'https://jevild.vercel.app') return true;
+  return false;
+}
+
 export default async function handler(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
 ) {
-  const origin = req.headers.origin;
-  const host = req.headers.host;
-  if (
-    origin &&
-    (origin.startsWith('chrome-extension://') ||
-      (host && origin === `https://${host}`) ||
-      origin === process.env.APP_URL)
-  ) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  }
-
-  if (req.method === 'OPTIONS') {
-    res.statusCode = 204;
-    res.end();
-    return;
-  }
-
-  if (req.method !== 'POST') {
-    sendJson(res, 405, { error: 'Method not allowed.' });
-    return;
-  }
-
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    sendJson(res, 401, {
-      error: 'Authentication required. Please sign in with your Jevild account.',
-    });
-    return;
-  }
-
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token || token.length > 8192) {
-    sendJson(res, 401, { error: 'Invalid authentication token format.' });
-    return;
-  }
-
   try {
-    const verified = await verifyFirebaseIdToken(token);
-    if (!verified.emailVerified) {
-      sendJson(res, 403, {
-        error: 'Verified email is required before running security analyses.',
+    const origin = req.headers.origin;
+    const host = req.headers.host;
+    if (origin && isAllowedCorsOrigin(origin, host)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'Method not allowed.' });
+      return;
+    }
+
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      sendJson(res, 401, {
+        error: 'Authentication required. Please sign in with your Jevild account.',
       });
       return;
     }
-  } catch {
-    sendJson(res, 401, {
-      error: 'Your session token is invalid or expired. Please sign in again.',
-    });
-    return;
-  }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await readJsonBody(req);
-  } catch (err) {
-    if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
-      sendJson(res, 413, { error: 'Request payload exceeds 64KB limit.' });
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token || token.length > 8192) {
+      sendJson(res, 401, { error: 'Invalid authentication token format.' });
       return;
     }
-    sendJson(res, 400, { error: 'Malformed JSON request body.' });
-    return;
-  }
 
-  const parsed = AnalyzeRequestSchema.safeParse(rawBody);
-  if (!parsed.success) {
-    sendJson(res, 400, {
-      error: parsed.error.issues[0]?.message || 'Invalid submission payload.',
-    });
-    return;
-  }
-
-  const { inputType } = parsed.data;
-  let submittedContent = parsed.data.content.trim();
-  let sourceUrl = parsed.data.sourceUrl.trim();
-
-  if (inputType === 'url') {
     try {
-      const fetched = await fetchUrlContentForAnalysis(sourceUrl);
-      sourceUrl = fetched.normalizedUrl;
-      submittedContent = fetched.extractedText;
+      const verified = await verifyFirebaseIdToken(token);
+      if (!verified.emailVerified) {
+        sendJson(res, 403, {
+          error: 'Verified email is required before running security analyses.',
+        });
+        return;
+      }
+    } catch {
+      sendJson(res, 401, {
+        error: 'Your session token is invalid or expired. Please sign in again.',
+      });
+      return;
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await readJsonBody(req);
     } catch (err) {
-      sendJson(res, 422, {
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Unable to fetch the submitted URL. Please paste the listing text manually.',
-      });
+      if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
+        sendJson(res, 413, { error: 'Request payload exceeds 64KB limit.' });
+        return;
+      }
+      sendJson(res, 400, { error: 'Malformed JSON request body.' });
       return;
     }
-  }
 
-  try {
-    const report = await runFraudIntelligencePipeline({
-      submittedContent,
-      sourceUrl,
-      inputType,
-    });
-
-    sendJson(res, 200, {
-      report,
-      submittedContent: submittedContent.slice(0, 15000),
-      sourceUrl: sourceUrl.slice(0, 1000),
-      inputType,
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error('Vercel analysis pipeline failure:', message);
-
-    if (message === 'GEMINI_API_KEY_MISSING') {
-      sendJson(res, 503, {
-        error:
-          'GEMINI_API_KEY is not configured in Vercel Environment Variables. Add GEMINI_API_KEY in Vercel Project Settings and redeploy.',
+    const parsed = AnalyzeRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      sendJson(res, 400, {
+        error: parsed.error.issues[0]?.message || 'Invalid submission payload.',
       });
       return;
     }
 
-    if (message.startsWith('AI_GATEWAY_VERIFICATION_REQUIRED')) {
-      sendJson(res, 402, {
-        error: message.replace('AI_GATEWAY_VERIFICATION_REQUIRED: ', ''),
-      });
-      return;
+    const { inputType } = parsed.data;
+    let submittedContent = parsed.data.content.trim();
+    let sourceUrl = parsed.data.sourceUrl.trim();
+
+    if (inputType === 'url') {
+      try {
+        const fetched = await fetchUrlContentForAnalysis(sourceUrl);
+        sourceUrl = fetched.normalizedUrl;
+        submittedContent = fetched.extractedText;
+      } catch (err) {
+        sendJson(res, 422, {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Unable to fetch the submitted URL. Please paste the listing text manually.',
+        });
+        return;
+      }
     }
 
-    if (message.includes('429') || message.includes('RESOURCE_EXHAUSTED')) {
-      sendJson(res, 429, {
-        error: 'AI analysis quota is temporarily exhausted. Please try again shortly.',
+    try {
+      const report = await runFraudIntelligencePipeline({
+        submittedContent,
+        sourceUrl,
+        inputType,
       });
-      return;
-    }
 
-    sendJson(res, 502, {
-      error: 'Unable to complete AI fraud analysis right now. Please try again.',
-    });
+      sendJson(res, 200, {
+        report,
+        submittedContent: submittedContent.slice(0, 15000),
+        sourceUrl: sourceUrl.slice(0, 1000),
+        inputType,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('Vercel analysis pipeline failure:', message);
+
+      if (message === 'GEMINI_API_KEY_MISSING') {
+        sendJson(res, 503, {
+          error:
+            'GEMINI_API_KEY is not configured in Vercel Environment Variables. Add GEMINI_API_KEY in Vercel Project Settings and redeploy.',
+        });
+        return;
+      }
+
+      if (message.startsWith('AI_GATEWAY_VERIFICATION_REQUIRED')) {
+        sendJson(res, 402, {
+          error: message.replace('AI_GATEWAY_VERIFICATION_REQUIRED: ', ''),
+        });
+        return;
+      }
+
+      if (message.includes('429') || message.includes('RESOURCE_EXHAUSTED')) {
+        sendJson(res, 429, {
+          error: 'AI analysis quota is temporarily exhausted. Please try again shortly.',
+        });
+        return;
+      }
+
+      sendJson(res, 502, {
+        error: 'Unable to complete AI fraud analysis right now. Please try again.',
+      });
+    }
+  } catch (unexpectedErr) {
+    console.error('Unhandled /api/analyze error:', unexpectedErr);
+    if (!res.writableEnded) {
+      sendJson(res, 500, {
+        error: 'Internal server error while processing analysis request.',
+      });
+    }
   }
 }

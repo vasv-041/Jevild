@@ -86,17 +86,26 @@ el<HTMLButtonElement>('refreshTokenBtn').addEventListener('click', async () => {
 });
 
 el<HTMLButtonElement>('saveConfigBtn').addEventListener('click', async () => {
-  const serverUrl = el<HTMLInputElement>('serverUrlInput').value
-    .trim()
-    .replace(/\/+$/, '');
+  const rawServerUrl = el<HTMLInputElement>('serverUrlInput').value.trim();
   const idToken = el<HTMLTextAreaElement>('tokenInput').value.trim();
 
-  if (!serverUrl || !/^https?:\/\//i.test(serverUrl)) {
+  let serverUrl = '';
+  try {
+    const parsed = new URL(rawServerUrl);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      serverUrl = parsed.origin;
+    }
+  } catch {
+    serverUrl = '';
+  }
+
+  if (!serverUrl) {
     el<HTMLDivElement>('settingsStatus').textContent =
       'Please enter a valid http:// or https:// Jevild server URL.';
     return;
   }
 
+  el<HTMLInputElement>('serverUrlInput').value = serverUrl;
   await chrome.storage.local.set({ serverUrl, idToken });
   el<HTMLDivElement>('settingsStatus').textContent = 'Connection saved.';
   clearError();
@@ -164,6 +173,14 @@ el<HTMLButtonElement>('analyzeBtn').addEventListener('click', async () => {
     return;
   }
 
+  let baseOrigin = cfg.serverUrl;
+  try {
+    baseOrigin = new URL(cfg.serverUrl).origin;
+  } catch {
+    showError('Configured Server URL is invalid. Please update it in Settings.');
+    return;
+  }
+
   const content = el<HTMLTextAreaElement>('previewText').value.trim();
   if (content.length < 15) {
     showError('Please extract or enter at least 15 characters to analyse.');
@@ -175,7 +192,7 @@ el<HTMLButtonElement>('analyzeBtn').addEventListener('click', async () => {
   analyzeBtn.textContent = 'Analysing...';
 
   try {
-    const response = await fetch(`${cfg.serverUrl}/api/analyze`, {
+    const response = await fetch(`${baseOrigin}/api/analyze`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -188,7 +205,19 @@ el<HTMLButtonElement>('analyzeBtn').addEventListener('click', async () => {
       }),
     });
 
-    const data = await response.json();
+    const rawText = await response.text();
+    let data: { error?: string; report?: ExtensionAnalyzeReport } | null = null;
+    try {
+      data = JSON.parse(rawText) as { error?: string; report?: ExtensionAnalyzeReport };
+    } catch {
+      const isHtml = rawText.trimStart().startsWith('<');
+      throw new Error(
+        isHtml
+          ? 'The Server URL returned an HTML page instead of the Jevild API. Ensure Server URL is set to your root Jevild backend URL (e.g. https://jevild.vercel.app).'
+          : `Unexpected server response (HTTP ${response.status}).`,
+      );
+    }
+
     if (response.status === 401) {
       el<HTMLElement>('settingsPanel').classList.remove('hidden');
       showError(
@@ -197,8 +226,8 @@ el<HTMLButtonElement>('analyzeBtn').addEventListener('click', async () => {
       );
       return;
     }
-    if (!response.ok) {
-      throw new Error(data.error || 'Analysis failed.');
+    if (!response.ok || !data?.report) {
+      throw new Error(data?.error || 'Analysis failed.');
     }
 
     const report: ExtensionAnalyzeReport = data.report;

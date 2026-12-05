@@ -171,6 +171,31 @@ app.post('/api/analyze', requireFirebaseAuth, async (req: AuthenticatedRequest, 
   }
 });
 
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+app.use(
+  (
+    err: unknown,
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    if (req.path.startsWith('/api')) {
+      const status =
+        typeof (err as { status?: number })?.status === 'number'
+          ? (err as { status: number }).status
+          : 400;
+      const msg =
+        err instanceof Error ? err.message : 'Invalid API request.';
+      res.status(status).json({ error: msg });
+      return;
+    }
+    next(err);
+  },
+);
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {

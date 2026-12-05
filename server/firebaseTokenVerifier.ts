@@ -26,7 +26,13 @@ async function fetchFirebasePublicCerts(): Promise<Record<string, string>> {
   const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
   const maxAgeMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
 
-  const certs = (await res.json()) as Record<string, string>;
+  const rawCerts = await res.text();
+  let certs: Record<string, string>;
+  try {
+    certs = JSON.parse(rawCerts) as Record<string, string>;
+  } catch {
+    throw new Error('Invalid JSON received from Firebase public certificates endpoint.');
+  }
   cachedCerts = certs;
   certsExpiresAt = now + maxAgeMs;
   return certs;

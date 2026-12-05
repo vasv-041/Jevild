@@ -117,7 +117,7 @@ export function SafetyCentreView({
     setIsAnalyzing(true);
     try {
       const token = await getFreshIdToken();
-      const response = await fetch('/api/analyze', {
+      const requestInit: RequestInit = {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -128,11 +128,41 @@ export function SafetyCentreView({
           content: inputMode === 'url' ? '' : trimmedText,
           sourceUrl: trimmedUrl,
         }),
-      });
+      };
 
-      const payload = (await response.json()) as AnalyzeApiResponse & { error?: string };
-      if (!response.ok) {
-        throw new Error(payload.error || 'Analysis failed. Please try again.');
+      let response = await fetch('/api/analyze', requestInit);
+      let rawText = await response.text();
+      let contentType = (response.headers.get('content-type') || '').toLowerCase();
+
+      // If hosted on a static SPA proxy (e.g. Shared preview or static CDN) where /api/analyze returns index.html,
+      // fall back cleanly to the live Vercel serverless API endpoint.
+      const looksLikeHtml =
+        contentType.includes('text/html') || rawText.trimStart().startsWith('<');
+      if (
+        looksLikeHtml &&
+        typeof window !== 'undefined' &&
+        window.location.origin !== 'https://jevild.vercel.app'
+      ) {
+        response = await fetch('https://jevild.vercel.app/api/analyze', requestInit);
+        rawText = await response.text();
+        contentType = (response.headers.get('content-type') || '').toLowerCase();
+      }
+
+      let payload: (AnalyzeApiResponse & { error?: string }) | null = null;
+      try {
+        payload = JSON.parse(rawText) as AnalyzeApiResponse & { error?: string };
+      } catch {
+        const isHtml =
+          contentType.includes('text/html') || rawText.trimStart().startsWith('<');
+        throw new Error(
+          isHtml
+            ? `The analysis API endpoint returned an HTML page instead of JSON (HTTP ${response.status}). Ensure the Jevild backend server is running.`
+            : `Unexpected response from analysis service (HTTP ${response.status}). Please retry.`,
+        );
+      }
+
+      if (!response.ok || !payload?.report) {
+        throw new Error(payload?.error || 'Analysis failed. Please try again.');
       }
 
       const scanId = await saveScanReport({
