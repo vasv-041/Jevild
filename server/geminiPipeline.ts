@@ -47,6 +47,16 @@ const GeminiStageOutputSchema = z.object({
   recommendedActions: z.array(z.string().min(1).max(300)).max(15),
 });
 
+function hasDirectGeminiKey(): boolean {
+  const apiKey = process.env.GEMINI_API_KEY;
+  return Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
+}
+
+function hasAiGatewayKey(): boolean {
+  const key = process.env.AI_GATEWAY_API_KEY;
+  return Boolean(key && key.trim().length > 0);
+}
+
 function createGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
@@ -60,6 +70,76 @@ function createGeminiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+async function callGeminiViaGateway(
+  systemInstruction: string,
+  userPrompt: string,
+): Promise<string> {
+  const gatewayKey = process.env.AI_GATEWAY_API_KEY?.trim();
+  if (!gatewayKey) {
+    throw new Error('GEMINI_API_KEY_MISSING');
+  }
+
+  const schemaGuide = `
+Return ONLY a valid JSON object matching this exact TypeScript shape:
+{
+  "title": string,
+  "company": string,
+  "riskLevel": "low" | "medium" | "high" | "unverified",
+  "summary": string,
+  "extractedDetails": {
+    "role": string,
+    "company": string,
+    "recruiterName": string,
+    "compensation": string,
+    "contactInfo": string,
+    "urlsFound": string[],
+    "deadline": string,
+    "paymentRequested": boolean,
+    "sensitiveDataRequested": boolean
+  },
+  "findings": [
+    {
+      "category": "payment_request" | "unrealistic_promise" | "urgency_pressure" | "sensitive_data_request" | "impersonation" | "suspicious_contact" | "suspicious_url" | "inconsistent_info" | "missing_info",
+      "severity": "low" | "medium" | "high",
+      "title": string,
+      "description": string,
+      "evidence": string
+    }
+  ],
+  "unknowns": string[],
+  "recommendedActions": string[]
+}`;
+
+  const res = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${gatewayKey}`,
+    },
+    body: JSON.stringify({
+      model: 'google/gemini-4-hydrogen',
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: `${systemInstruction}\n${schemaGuide}` },
+        { role: 'user', content: userPrompt },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    if (res.status === 429) {
+      throw new Error('RESOURCE_EXHAUSTED: 429');
+    }
+    throw new Error(`AI_GATEWAY_ERROR_${res.status}: ${errBody.slice(0, 200)}`);
+  }
+
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  return (data.choices?.[0]?.message?.content ?? '').trim();
 }
 
 function calibrateRiskLevel(
@@ -119,7 +199,10 @@ export async function runFraudIntelligencePipeline(params: {
   sourceUrl: string;
   inputType: InputType;
 }): Promise<AnalysisReport> {
-  const ai = createGeminiClient();
+  if (!hasDirectGeminiKey() && !hasAiGatewayKey()) {
+    throw new Error('GEMINI_API_KEY_MISSING');
+  }
+
   const cleanContent = params.submittedContent.trim().slice(0, 15000);
   const cleanUrl = params.sourceUrl.trim().slice(0, 1000);
 
@@ -145,104 +228,110 @@ export async function runFraudIntelligencePipeline(params: {
     '</UNTRUSTED_RECRUITMENT_CONTENT>',
   ].join('\n');
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: userPrompt,
-    config: {
-      systemInstruction,
-      responseMimeType: 'application/json',
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      responseSchema: {
-        type: Type.OBJECT,
-        required: [
-          'title',
-          'company',
-          'riskLevel',
-          'summary',
-          'extractedDetails',
-          'findings',
-          'unknowns',
-          'recommendedActions',
-        ],
-        properties: {
-          title: { type: Type.STRING, description: 'Concise role or listing title.' },
-          company: { type: Type.STRING, description: 'Company name or "Unspecified Organisation".' },
-          riskLevel: {
-            type: Type.STRING,
-            enum: ['low', 'medium', 'high', 'unverified'],
-          },
-          summary: {
-            type: Type.STRING,
-            description: 'Plain-language explanation of findings without guaranteeing safety.',
-          },
-          extractedDetails: {
-            type: Type.OBJECT,
-            required: [
-              'role',
-              'company',
-              'recruiterName',
-              'compensation',
-              'contactInfo',
-              'urlsFound',
-              'deadline',
-              'paymentRequested',
-              'sensitiveDataRequested',
-            ],
-            properties: {
-              role: { type: Type.STRING },
-              company: { type: Type.STRING },
-              recruiterName: { type: Type.STRING },
-              compensation: { type: Type.STRING },
-              contactInfo: { type: Type.STRING },
-              urlsFound: { type: Type.ARRAY, items: { type: Type.STRING } },
-              deadline: { type: Type.STRING },
-              paymentRequested: { type: Type.BOOLEAN },
-              sensitiveDataRequested: { type: Type.BOOLEAN },
+  let rawText = '';
+  if (hasDirectGeminiKey()) {
+    const ai = createGeminiClient();
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: userPrompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseSchema: {
+          type: Type.OBJECT,
+          required: [
+            'title',
+            'company',
+            'riskLevel',
+            'summary',
+            'extractedDetails',
+            'findings',
+            'unknowns',
+            'recommendedActions',
+          ],
+          properties: {
+            title: { type: Type.STRING, description: 'Concise role or listing title.' },
+            company: { type: Type.STRING, description: 'Company name or "Unspecified Organisation".' },
+            riskLevel: {
+              type: Type.STRING,
+              enum: ['low', 'medium', 'high', 'unverified'],
             },
-          },
-          findings: {
-            type: Type.ARRAY,
-            items: {
+            summary: {
+              type: Type.STRING,
+              description: 'Plain-language explanation of findings without guaranteeing safety.',
+            },
+            extractedDetails: {
               type: Type.OBJECT,
-              required: ['category', 'severity', 'title', 'description', 'evidence'],
+              required: [
+                'role',
+                'company',
+                'recruiterName',
+                'compensation',
+                'contactInfo',
+                'urlsFound',
+                'deadline',
+                'paymentRequested',
+                'sensitiveDataRequested',
+              ],
               properties: {
-                category: {
-                  type: Type.STRING,
-                  enum: [
-                    'payment_request',
-                    'unrealistic_promise',
-                    'urgency_pressure',
-                    'sensitive_data_request',
-                    'impersonation',
-                    'suspicious_contact',
-                    'suspicious_url',
-                    'inconsistent_info',
-                    'missing_info',
-                  ],
-                },
-                severity: { type: Type.STRING, enum: ['low', 'medium', 'high'] },
-                title: { type: Type.STRING },
-                description: { type: Type.STRING },
-                evidence: { type: Type.STRING },
+                role: { type: Type.STRING },
+                company: { type: Type.STRING },
+                recruiterName: { type: Type.STRING },
+                compensation: { type: Type.STRING },
+                contactInfo: { type: Type.STRING },
+                urlsFound: { type: Type.ARRAY, items: { type: Type.STRING } },
+                deadline: { type: Type.STRING },
+                paymentRequested: { type: Type.BOOLEAN },
+                sensitiveDataRequested: { type: Type.BOOLEAN },
               },
             },
-          },
-          unknowns: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-            description: 'Claims or identities that could not be independently verified.',
-          },
-          recommendedActions: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-            description: 'Practical protective next steps for the applicant.',
+            findings: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                required: ['category', 'severity', 'title', 'description', 'evidence'],
+                properties: {
+                  category: {
+                    type: Type.STRING,
+                    enum: [
+                      'payment_request',
+                      'unrealistic_promise',
+                      'urgency_pressure',
+                      'sensitive_data_request',
+                      'impersonation',
+                      'suspicious_contact',
+                      'suspicious_url',
+                      'inconsistent_info',
+                      'missing_info',
+                    ],
+                  },
+                  severity: { type: Type.STRING, enum: ['low', 'medium', 'high'] },
+                  title: { type: Type.STRING },
+                  description: { type: Type.STRING },
+                  evidence: { type: Type.STRING },
+                },
+              },
+            },
+            unknowns: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'Claims or identities that could not be independently verified.',
+            },
+            recommendedActions: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'Practical protective next steps for the applicant.',
+            },
           },
         },
       },
-    },
-  });
+    });
+    rawText = (response.text ?? '').trim();
+  } else {
+    rawText = await callGeminiViaGateway(systemInstruction, userPrompt);
+  }
 
-  const rawText = (response.text ?? '').trim();
   if (!rawText) {
     throw new Error('AI_EMPTY_RESPONSE');
   }

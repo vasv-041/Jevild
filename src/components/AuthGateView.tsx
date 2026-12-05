@@ -38,7 +38,19 @@ export function AuthGateView({
           {authError && (
             <div className="p-3.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800 flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{authError}</span>
+              <div className="space-y-1.5">
+                <p>{authError}</p>
+                {authError.includes('Authorized domains') && (
+                  <a
+                    href="https://console.firebase.google.com/project/gen-lang-client-0146287726/authentication/settings"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block text-xs font-semibold underline text-red-900 hover:text-red-700"
+                  >
+                    Open Firebase Authentication Settings →
+                  </a>
+                )}
+              </div>
             </div>
           )}
 

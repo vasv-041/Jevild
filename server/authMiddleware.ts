@@ -1,13 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
-
-const adminApp = getApps().length
-  ? getApp()
-  : initializeApp({
-      projectId: firebaseConfig.projectId,
-    });
+import { verifyFirebaseIdToken } from './firebaseTokenVerifier.ts';
 
 export interface AuthenticatedRequest extends Request {
   authUser?: {
@@ -37,24 +29,15 @@ export async function requireFirebaseAuth(
   }
 
   try {
-    const decoded = await getAuth(adminApp).verifyIdToken(token);
-    if (!decoded.uid) {
-      res.status(401).json({ error: 'Authentication token missing subject UID.' });
-      return;
-    }
-
-    if (decoded.email_verified !== true) {
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified.emailVerified) {
       res.status(403).json({
         error: 'Verified email is required before running security analyses.',
       });
       return;
     }
 
-    req.authUser = {
-      uid: decoded.uid,
-      email: decoded.email ?? '',
-      emailVerified: true,
-    };
+    req.authUser = verified;
     next();
   } catch (err) {
     console.error('Firebase token verification failed:', err instanceof Error ? err.message : err);
